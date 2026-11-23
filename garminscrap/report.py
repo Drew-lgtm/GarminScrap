@@ -78,16 +78,30 @@ Rules:
 
 
 def _gemini(prompt):
+    """Generate the report, falling back to other models if one stays overloaded."""
     from google import genai
     from google.genai import errors, types
 
     # system_instruction only exists on v1beta; google-genai 3.x defaults to v1.
     client = genai.Client(api_key=config.GEMINI_API_KEY,
                           http_options=types.HttpOptions(api_version="v1beta"))
+    models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS
+                                      if m != config.GEMINI_MODEL]
+    for i, model in enumerate(models):
+        try:
+            return _gemini_one(client, types, errors, model, prompt)
+        except errors.ServerError:
+            if i == len(models) - 1:
+                raise
+            log.warning("Gemini model %s stayed unavailable; falling back to %s",
+                        model, models[i + 1])
+
+
+def _gemini_one(client, types, errors, model, prompt):
     for attempt in range(len(_RETRY_DELAYS) + 1):
         try:
             resp = client.models.generate_content(
-                model=config.GEMINI_MODEL,
+                model=model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=MD_SYSTEM, max_output_tokens=_MAX_OUTPUT_TOKENS),
@@ -97,8 +111,8 @@ def _gemini(prompt):
             if attempt == len(_RETRY_DELAYS):
                 raise
             delay = _RETRY_DELAYS[attempt]
-            log.warning("Gemini server error (attempt %d/%d), retrying in %ds",
-                        attempt + 1, len(_RETRY_DELAYS) + 1, delay)
+            log.warning("Gemini %s server error (attempt %d/%d), retrying in %ds",
+                        model, attempt + 1, len(_RETRY_DELAYS) + 1, delay)
             time.sleep(delay)
 
 

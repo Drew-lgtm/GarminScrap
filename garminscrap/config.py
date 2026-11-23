@@ -43,6 +43,9 @@ GMAIL_OTP_TIMEOUT = int(os.getenv("GMAIL_OTP_TIMEOUT", "120"))
 # Weekly AI health report: Gemini (free tier) + Gmail SMTP email.
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+# Comma-separated models tried in order when GEMINI_MODEL stays overloaded (503).
+GEMINI_FALLBACK_MODELS = [m.strip() for m in os.getenv(
+    "GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite").split(",") if m.strip()]
 GMAIL_ADDRESS = os.getenv("GMAIL_ADDRESS")            # SMTP sender
 GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD")  # Gmail app password (not read-only OAuth)
 REPORT_TO = os.getenv("REPORT_TO")                    # recipient (default: GMAIL_ADDRESS)
