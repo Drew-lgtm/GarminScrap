@@ -184,6 +184,7 @@ def test_gemini_raises_after_exhausting_retries(monkeypatch):
     monkeypatch.setattr(report, "_RETRY_DELAYS", [0])
     monkeypatch.setattr(report.time, "sleep", lambda s: None)
     monkeypatch.setattr(config, "GEMINI_FALLBACK_MODELS", [])
+    monkeypatch.setattr(report, "_ROUND_PAUSES", [])
 
     class FakeModels:
         def generate_content(self, **kwargs):
@@ -204,6 +205,7 @@ def test_gemini_falls_back_to_next_model_when_primary_overloaded(monkeypatch):
     monkeypatch.setattr(config, "GEMINI_API_KEY", "key")
     monkeypatch.setattr(config, "GEMINI_MODEL", "primary")
     monkeypatch.setattr(config, "GEMINI_FALLBACK_MODELS", ["backup"])
+    monkeypatch.setattr(report, "_ROUND_PAUSES", [])
     monkeypatch.setattr(report, "_RETRY_DELAYS", [0])
     monkeypatch.setattr(report.time, "sleep", lambda s: None)
 
@@ -226,3 +228,58 @@ def test_gemini_falls_back_to_next_model_when_primary_overloaded(monkeypatch):
     monkeypatch.setattr("google.genai.Client", FakeClient)
     assert report._gemini("prompt") == "# Report from backup"
     assert tried == ["primary", "primary", "backup"]
+
+
+def test_gemini_waits_and_retries_whole_chain_after_all_models_overloaded(monkeypatch):
+    from google.genai import errors as genai_errors
+
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(config, "GEMINI_MODEL", "primary")
+    monkeypatch.setattr(config, "GEMINI_FALLBACK_MODELS", ["backup"])
+    monkeypatch.setattr(report, "_RETRY_DELAYS", [])
+    monkeypatch.setattr(report, "_ROUND_PAUSES", [123])
+    sleeps = []
+    monkeypatch.setattr(report.time, "sleep", sleeps.append)
+
+    calls = {"n": 0}
+
+    class FakeResp:
+        text = "# Report ok"
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            calls["n"] += 1
+            if calls["n"] <= 2:  # both models fail in the first pass
+                raise genai_errors.ServerError(503, {"error": {"message": "busy"}})
+            return FakeResp()
+
+    class FakeClient:
+        def __init__(self, api_key=None, http_options=None):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+    assert report._gemini("prompt") == "# Report ok"
+    assert sleeps == [123]
+    assert calls["n"] == 3
+
+
+def test_gemini_raises_server_error_after_all_passes(monkeypatch):
+    from google.genai import errors as genai_errors
+
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(config, "GEMINI_FALLBACK_MODELS", [])
+    monkeypatch.setattr(report, "_RETRY_DELAYS", [])
+    monkeypatch.setattr(report, "_ROUND_PAUSES", [1, 2])
+    monkeypatch.setattr(report.time, "sleep", lambda s: None)
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            raise genai_errors.ServerError(503, {"error": {"message": "busy"}})
+
+    class FakeClient:
+        def __init__(self, api_key=None, http_options=None):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+    with pytest.raises(genai_errors.ServerError):
+        report._gemini("prompt")

@@ -16,6 +16,10 @@ log = logging.getLogger(__name__)
 # Google's side; the SDK's own built-in retries give up too quickly for that.
 _RETRY_DELAYS = [30, 90, 180]
 
+# Pause (seconds) between full passes over the model chain. If every model is
+# overloaded, wait this long and try the whole chain again; one entry per extra pass.
+_ROUND_PAUSES = [300, 600]
+
 # Generous cap: on thinking models the reasoning counts against this limit too,
 # so a tight cap can truncate the report or leave it empty. gemini-3.8-flash
 # thinks at "medium" by default and allows up to 65,536 output tokens.
@@ -87,14 +91,21 @@ def _gemini(prompt):
                           http_options=types.HttpOptions(api_version="v1beta"))
     models = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS
                                       if m != config.GEMINI_MODEL]
-    for i, model in enumerate(models):
-        try:
-            return _gemini_one(client, types, errors, model, prompt)
-        except errors.ServerError:
-            if i == len(models) - 1:
-                raise
-            log.warning("Gemini model %s stayed unavailable; falling back to %s",
-                        model, models[i + 1])
+    for rnd in range(len(_ROUND_PAUSES) + 1):
+        for i, model in enumerate(models):
+            try:
+                return _gemini_one(client, types, errors, model, prompt)
+            except errors.ServerError as exc:
+                last_exc = exc
+                if i < len(models) - 1:
+                    log.warning("Gemini model %s stayed unavailable; falling back to %s",
+                                model, models[i + 1])
+        if rnd == len(_ROUND_PAUSES):
+            raise last_exc
+        pause = _ROUND_PAUSES[rnd]
+        log.warning("All Gemini models unavailable (pass %d/%d), waiting %ds before trying again",
+                    rnd + 1, len(_ROUND_PAUSES) + 1, pause)
+        time.sleep(pause)
 
 
 def _gemini_one(client, types, errors, model, prompt):
