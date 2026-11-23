@@ -150,10 +150,12 @@ def load_window(reader, start, end):
 TABLE_COLS = [
     ("Sleep h", "sleep_h", 1), ("Score", "sleep_score", 1), ("HRV", "hrv_night", 1),
     ("RHR", "resting_hr", 1), ("Stress", "avg_stress", 1), ("BB wake", "bb_wake", 1),
-    ("BB low", "bb_low", 1), ("BB end", "bb_end", 1), ("Ready", "readiness", 1),
+    ("BB low", "bb_low", 1), ("BB end", "bb_end", 1), ("BB net", "bb_net", 1),
+    ("Ready", "readiness", 1),
     ("Steps", "steps", 0), ("Acts", "acts", 1), ("Act min", "act_min", 0),
 ]
 TABLE_LEGEND = ("*BB = Body Battery (0-100) on waking / lowest of the day / end of day. "
+                "BB net = charged − drained that day (negative = drained more than recharged). "
                 "Acts = logged activities, Act min = their total minutes. "
                 "Avg and Prev avg are per-day means; Δ = Avg − Prev avg.*")
 _MISSING = "–"
@@ -173,6 +175,8 @@ def _table_rows(win, start, end):
     rows = []
     for ds in _daterange(start, end):
         row = dict(by_date.get(ds, {"date": ds}))
+        if row.get("bb_charged") is not None and row.get("bb_drained") is not None:
+            row["bb_net"] = round(row["bb_charged"] - row["bb_drained"], 1)
         acts = [a for a in win["activities"] if a["date"] == ds]
         if acts or ds in by_date:
             row["acts"] = len(acts)

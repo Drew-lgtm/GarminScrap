@@ -135,6 +135,7 @@ def test_week_table_md_rows_gaps_and_prev_comparison():
     mon = cells(2)                                   # first data row (06-15 is a Monday)
     assert mon[0] == "Mon 06-15" and mon[1] == "7"
     assert mon[cells(0).index("BB wake")] == "80" and mon[cells(0).index("BB end")] == "35"
+    assert mon[cells(0).index("BB net")] == "15"     # charged 55 - drained 40
     assert mon[cells(0).index("Acts")] == "2" and mon[cells(0).index("Act min")] == "90"
     gap = cells(3)                                   # 06-16: no data at all
     assert gap[0] == "Tue 06-16" and set(gap[1:]) == {"–"}
