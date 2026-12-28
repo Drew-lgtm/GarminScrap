@@ -23,7 +23,7 @@ timezone `Europe/Prague`) into per-date R2 folders. `workflow_dispatch` takes an
 optional `date` for manual single-day backfill.
 
 Remaining (wiring):
-- Add repo secrets: `GARMIN_TOKEN_B64` (from `tokens/token_b64.txt`), `R2_ACCOUNT_ID`,
+- Add repo secrets: `R2_ACCOUNT_ID`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`.
 - Test via `workflow_dispatch`; confirm objects land in R2.
 - One-time: bulk-upload the existing local year to R2 (CI only adds new days going forward).
