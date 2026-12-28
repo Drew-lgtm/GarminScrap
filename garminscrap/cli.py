@@ -1,4 +1,4 @@
-"""Command line entry point: login / scrape / analyze."""
+"""Command line entry point: login / scrape / analyze / report / notify-failure."""
 import argparse
 import logging
 from datetime import date, timedelta
@@ -107,6 +107,11 @@ def cmd_report(args):
                email=not args.no_email)
 
 
+def cmd_notify_failure(args):
+    from . import notify
+    notify.run(args.job, log_path=args.log, window=args.window)
+
+
 def cmd_push_token(args):
     """Upload the local token to the R2 token store (one-time bootstrap)."""
     import json
@@ -158,6 +163,13 @@ def main():
     sp.add_argument("--source", choices=["local", "r2"], help="read data from (default: STORAGE_BACKEND)")
     sp.add_argument("--no-email", action="store_true", help="write report locally, don't email")
     sp.set_defaults(func=cmd_report)
+
+    sp = sub.add_parser("notify-failure",
+                        help="email why a pipeline job failed (used by CI on failure)")
+    sp.add_argument("--job", choices=["scrape", "report"], required=True)
+    sp.add_argument("--log", help="file with the failed step's output")
+    sp.add_argument("--window", default="", help='dates the job covered, "START to END"')
+    sp.set_defaults(func=cmd_notify_failure)
 
     args = p.parse_args()
     args.func(args)

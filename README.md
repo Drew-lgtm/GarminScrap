@@ -28,7 +28,8 @@ cp .env.example .env          # then fill in GARMIN_EMAIL / GARMIN_PASSWORD
 python -m garminscrap.cli login
 ```
 
-This also prints a `GARMIN_TOKEN_B64` blob — save it for GitHub Actions later.
+This also writes a `GARMIN_TOKEN_B64` blob. CI no longer needs it: the token lives in R2
+(see "Token store & re-authenticating").
 
 If Garmin asks for an emailed verification code, you can enter it by hand, or set
 up **automated MFA** (see below) so login is fully hands-off.
@@ -47,6 +48,13 @@ If the Garmin code arrives in Gmail, the login can read it automatically:
    ```
 4. Put the printed `GMAIL_CLIENT_ID` / `GMAIL_CLIENT_SECRET` / `GMAIL_REFRESH_TOKEN`
    in `.env`. Now `login` reads the code itself — no typing.
+
+That token can read and send mail. For GitHub mint a second one that can only send
+(`--out` writes the values to a file instead of the console):
+
+```bash
+python scripts/gmail_auth.py client_secret.json --send-only --out gmail-oauth.env
+```
 
 **2. Scrape:**
 
@@ -78,7 +86,7 @@ python -m garminscrap.cli analyze --start 2026-06-10 --end 2026-06-16
 
 `report` aggregates a window into a compact digest, sends it to Google **Gemini**
 (free tier) with a medical-advisor prompt (observations & trends only — no diagnoses),
-and emails the result via Gmail SMTP:
+and emails the result through the Gmail API:
 
 ```bash
 python -m garminscrap.cli report --days 7                 # read local, email
@@ -92,8 +100,8 @@ Gemini gets the same week-over-week averages, so the written report can call out
 The default window is the last 7 *complete* days (ending yesterday).
 
 Setup: a free **Gemini API key** from [Google AI Studio](https://aistudio.google.com),
-and the **Gmail API** OAuth values from "Automated MFA" above (`scripts/gmail_auth.py`
-asks for read + send, so one refresh token covers both). Put `GEMINI_API_KEY`,
+and the **Gmail API** OAuth values from "Automated MFA" above (the read + send token
+locally, the `--send-only` one in GitHub). Put `GEMINI_API_KEY`,
 `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_ADDRESS`,
 `REPORT_TO` in `.env`. Gmail no longer accepts app-password SMTP logins (it just closes
 the connection), so `GMAIL_APP_PASSWORD` is only a fallback when the OAuth values are blank.
@@ -105,8 +113,15 @@ tradeoff to weigh for health data.
 One workflow, [`.github/workflows/weekly.yml`](.github/workflows/weekly.yml), runs
 **Mondays 03:17 UTC**: the `scrape` job pulls the last ~10 days into R2, then the `report`
 job (only if the scrape succeeded) emails the weekly report. Manual runs: *Run workflow*
-with blank inputs = full weekly run; a `date` = scrape that one day only, no email. If just
+with blank inputs = full weekly run; a `date` = scrape that one day only, no email; an
+`end` = resend the report for the week ending that day, without scraping. If just
 the report fails (e.g. Gemini overloaded), use *Re-run failed jobs* — the scrape isn't repeated.
+
+**When a job fails** it emails you a notice (subject `GarminScrap FAILED (...)`) with what
+failed, the likely cause, what to do about it, the error line, the end of the log and a
+link to the run; the same text is on the run's summary page. Secret values are cut out of
+it. If the mail setup itself is what broke, only the run page and GitHub's own
+"Run failed" mail are left.
 
 GitHub's free scheduler can start runs hours late and occasionally skips one, so the email
 may arrive later than 03:17. Add these repo **Secrets**:
