@@ -55,6 +55,7 @@ def test_send_email_attaches_html_alternative(monkeypatch):
 
     monkeypatch.setattr(config, "GMAIL_ADDRESS", "me@gmail.com")
     monkeypatch.setattr(config, "GMAIL_APP_PASSWORD", "pw")
+    monkeypatch.setattr(config, "GMAIL_REFRESH_TOKEN", None)
     captured = {}
 
     class FakeSMTP:
@@ -70,6 +71,94 @@ def test_send_email_attaches_html_alternative(monkeypatch):
     assert msg.is_multipart()
     assert msg.get_body(("plain",)).get_content().strip() == "plain body"
     assert "<p>hi</p>" in msg.get_body(("html",)).get_content()
+
+
+def _oauth(monkeypatch):
+    monkeypatch.setattr(config, "GMAIL_CLIENT_ID", "id")
+    monkeypatch.setattr(config, "GMAIL_CLIENT_SECRET", "secret")
+    monkeypatch.setattr(config, "GMAIL_REFRESH_TOKEN", "refresh")
+
+
+def test_send_email_uses_gmail_api_when_oauth_configured(monkeypatch):
+    import base64
+    import email
+    import email.policy
+    import smtplib
+
+    from garminscrap import gmail_mfa
+
+    _oauth(monkeypatch)
+    monkeypatch.setattr(config, "GMAIL_ADDRESS", "me@gmail.com")
+    monkeypatch.setattr(config, "GMAIL_APP_PASSWORD", "pw")
+    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *a, **k: pytest.fail("SMTP used"))
+    calls = {}
+
+    class Svc:
+        def users(self): return self
+        def messages(self): return self
+        def send(self, userId, body):
+            calls.update(userId=userId, raw=body["raw"])
+            return self
+        def execute(self): return {"id": "m1"}
+
+    monkeypatch.setattr(gmail_mfa, "_service",
+                        lambda scopes=None: calls.update(scopes=scopes) or Svc())
+    report._send_email("subj", "plain body", "you@example.com", html="<p>hi</p>")
+
+    assert calls["scopes"] == gmail_mfa.SEND_SCOPES
+    assert calls["userId"] == "me"
+    msg = email.message_from_bytes(base64.urlsafe_b64decode(calls["raw"]),
+                                   policy=email.policy.default)
+    assert msg["To"] == "you@example.com" and msg["Subject"] == "subj"
+    assert msg["From"] == "me@gmail.com"
+    assert "<p>hi</p>" in msg.get_body(("html",)).get_content()
+
+
+def test_gmail_send_without_send_scope_fails_clearly(monkeypatch):
+    from google.auth.exceptions import RefreshError
+
+    from garminscrap import gmail_mfa
+
+    _oauth(monkeypatch)
+
+    def no_scope(scopes=None):
+        raise RefreshError("invalid_scope: Bad Request")
+
+    monkeypatch.setattr(gmail_mfa, "_service", no_scope)
+    with pytest.raises(SystemExit, match="gmail_auth.py"):
+        report._send_email("subj", "body", "you@example.com")
+
+
+def test_run_emails_with_oauth_only(monkeypatch, tmp_path):
+    _oauth(monkeypatch)
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(config, "GMAIL_ADDRESS", None)
+    monkeypatch.setattr(config, "GMAIL_APP_PASSWORD", None)
+    monkeypatch.setattr(config, "REPORT_TO", "me@gmail.com")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(report, "get_reader", lambda source=None: object())
+    monkeypatch.setattr(aggregate, "load_window",
+                        lambda r, s, e: {"days": [{"date": s, "sleep_h": 7.5}], "activities": [],
+                                         "stats": aggregate._computed_stats([{"date": s, "sleep_h": 7.5}])})
+    monkeypatch.setattr(report, "_gemini", lambda prompt: "# Report")
+    sent = {}
+    monkeypatch.setattr(report, "_send_email",
+                        lambda subject, body, to, html=None: sent.update(to=to))
+    report.run("2026-06-15", "2026-06-15", email=True)
+    assert sent["to"] == "me@gmail.com"
+
+
+def test_run_without_any_mail_setup_stops(monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(config, "GMAIL_REFRESH_TOKEN", None)
+    monkeypatch.setattr(config, "GMAIL_APP_PASSWORD", None)
+    monkeypatch.setattr(report, "get_reader", lambda source=None: object())
+    monkeypatch.setattr(aggregate, "load_window",
+                        lambda r, s, e: {"days": [{"date": s, "sleep_h": 7.5}], "activities": [],
+                                         "stats": aggregate._computed_stats([{"date": s, "sleep_h": 7.5}])})
+    monkeypatch.setattr(report, "_gemini", lambda prompt: "# Report")
+    with pytest.raises(SystemExit, match="GMAIL_REFRESH_TOKEN"):
+        report.run("2026-06-15", "2026-06-15", email=True)
 
 
 def test_run_no_data(monkeypatch):

@@ -1,13 +1,13 @@
 """Generate an MD-style wellness report from a data window and email it.
 
-Uses Google Gemini (free tier) for the analysis and Gmail SMTP to send. The
+Uses Google Gemini (free tier) for the analysis and the Gmail API to send. The
 report is descriptive only — no diagnoses, prescriptions, or treatment.
 """
 import logging
 import time
 from pathlib import Path
 
-from . import aggregate, config
+from . import aggregate, config, gmail_mfa
 from .storage import get_reader
 
 log = logging.getLogger(__name__)
@@ -168,16 +168,25 @@ def _to_html(md_text):
 
 
 def _send_email(subject, body, to, html=None):
+    """Send via the Gmail API when OAuth is set up, else via SMTP with an app password.
+
+    Gmail closes the connection on app-password SMTP logins (seen from Dec 2026), so
+    the API is the path that works; SMTP stays only for setups without OAuth.
+    """
     import smtplib
     from email.message import EmailMessage
 
     msg = EmailMessage()
-    msg["From"] = config.GMAIL_ADDRESS
+    if config.GMAIL_ADDRESS:
+        msg["From"] = config.GMAIL_ADDRESS
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(body)
     if html:
         msg.add_alternative(html, subtype="html")
+    if gmail_mfa.configured():
+        gmail_mfa.send(msg)
+        return
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as s:
         s.login(config.GMAIL_ADDRESS, config.GMAIL_APP_PASSWORD)
         s.send_message(msg)
@@ -209,9 +218,12 @@ def run(start, end, source=None, email=True):
         pass
 
     if email:
-        if not (config.GMAIL_ADDRESS and config.GMAIL_APP_PASSWORD):
-            raise SystemExit("GMAIL_ADDRESS / GMAIL_APP_PASSWORD not set for emailing.")
+        if not (gmail_mfa.configured() or (config.GMAIL_ADDRESS and config.GMAIL_APP_PASSWORD)):
+            raise SystemExit("Set GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET / GMAIL_REFRESH_TOKEN "
+                             "(or GMAIL_ADDRESS / GMAIL_APP_PASSWORD) for emailing.")
         to = config.REPORT_TO or config.GMAIL_ADDRESS
+        if not to:
+            raise SystemExit("Set REPORT_TO or GMAIL_ADDRESS: no recipient for the report.")
         _send_email(f"Garmin health report {start} to {end}", report_md, to,
                     html=_to_html(report_md))
         log.info("emailed report to %s", to)

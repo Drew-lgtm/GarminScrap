@@ -15,6 +15,11 @@ from . import config
 log = logging.getLogger(__name__)
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
+# Sending the weekly report. Gmail no longer accepts app-password SMTP logins,
+# so the report goes out through the Gmail API with this scope instead.
+SEND_SCOPES = ["https://www.googleapis.com/auth/gmail.send"]
+# What scripts/gmail_auth.py asks consent for: one refresh token serves both.
+CONSENT_SCOPES = SCOPES + SEND_SCOPES
 CODE_RE = re.compile(r"(?<!\d)(\d{6})(?!\d)")  # a standalone 6-digit code
 
 
@@ -28,7 +33,7 @@ def extract_code(text):
     return m.group(1) if m else None
 
 
-def _service():
+def _service(scopes=SCOPES):
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
 
@@ -38,9 +43,27 @@ def _service():
         client_id=config.GMAIL_CLIENT_ID,
         client_secret=config.GMAIL_CLIENT_SECRET,
         token_uri="https://oauth2.googleapis.com/token",
-        scopes=SCOPES,
+        scopes=scopes,
     )
     return build("gmail", "v1", credentials=creds, cache_discovery=False)
+
+
+def send(msg):
+    """Send an email.message.EmailMessage as the authorised Gmail user."""
+    from google.auth.exceptions import RefreshError
+    from googleapiclient.errors import HttpError
+
+    raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
+    try:
+        svc = _service(SEND_SCOPES)
+        return svc.users().messages().send(userId="me", body={"raw": raw}).execute()
+    except (RefreshError, HttpError) as exc:
+        if "scope" in str(exc).lower():
+            raise SystemExit(
+                "The Gmail refresh token cannot send mail. Re-run "
+                "`python scripts/gmail_auth.py client_secret.json` (it now asks for "
+                "gmail.send too) and update GMAIL_REFRESH_TOKEN.") from exc
+        raise
 
 
 def _message_text(svc, msg_id):

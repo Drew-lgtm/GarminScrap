@@ -33,7 +33,7 @@ This also prints a `GARMIN_TOKEN_B64` blob — save it for GitHub Actions later.
 If Garmin asks for an emailed verification code, you can enter it by hand, or set
 up **automated MFA** (see below) so login is fully hands-off.
 
-### Automated MFA (Gmail API, read-only)
+### Automated MFA and report email (Gmail API)
 
 If the Garmin code arrives in Gmail, the login can read it automatically:
 
@@ -92,8 +92,11 @@ Gemini gets the same week-over-week averages, so the written report can call out
 The default window is the last 7 *complete* days (ending yesterday).
 
 Setup: a free **Gemini API key** from [Google AI Studio](https://aistudio.google.com),
-and a **Gmail app password** (needs 2-Step Verification) for sending. Put
-`GEMINI_API_KEY`, `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `REPORT_TO` in `.env`.
+and the **Gmail API** OAuth values from "Automated MFA" above (`scripts/gmail_auth.py`
+asks for read + send, so one refresh token covers both). Put `GEMINI_API_KEY`,
+`GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_ADDRESS`,
+`REPORT_TO` in `.env`. Gmail no longer accepts app-password SMTP logins (it just closes
+the connection), so `GMAIL_APP_PASSWORD` is only a fallback when the OAuth values are blank.
 Note: Gemini's *free* tier may use your data to improve their models — a privacy
 tradeoff to weigh for health data.
 
@@ -111,7 +114,7 @@ may arrive later than 03:17. Add these repo **Secrets**:
 | Secret | From |
 | --- | --- |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Cloudflare R2 |
-| `GEMINI_API_KEY`, `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `REPORT_TO` | report (see above) |
+| `GEMINI_API_KEY`, `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN`, `GMAIL_ADDRESS`, `REPORT_TO` | report (see above) |
 
 ### Token store & re-authenticating
 

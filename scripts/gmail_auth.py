@@ -1,4 +1,4 @@
-"""One-time Gmail OAuth consent to mint a read-only refresh token.
+"""One-time Gmail OAuth consent to mint a refresh token (read Garmin codes, send the report).
 
 Run locally once after creating an OAuth client in Google Cloud:
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from garminscrap.gmail_mfa import SCOPES  # noqa: E402
+from garminscrap.gmail_mfa import CONSENT_SCOPES  # noqa: E402
 
 
 def main():
@@ -22,7 +22,7 @@ def main():
 
     from google_auth_oauthlib.flow import InstalledAppFlow
 
-    flow = InstalledAppFlow.from_client_secrets_file(secrets, SCOPES)
+    flow = InstalledAppFlow.from_client_secrets_file(secrets, CONSENT_SCOPES)
     # access_type=offline + prompt=consent guarantees a refresh token is returned.
     creds = flow.run_local_server(port=0, access_type="offline", prompt="consent")
 
