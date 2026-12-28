@@ -11,6 +11,9 @@ on:
       days:
         description: "Report window in days (ending yesterday)"
         default: "7"
+      end:
+        description: "Resend an old report: last day of the window (YYYY-MM-DD). Blank = yesterday."
+        required: false
 
 concurrency:
   group: weekly-pipeline   # never two runs at once: they share the Garmin token in R2
@@ -21,6 +24,7 @@ env:
 
 jobs:
   scrape:
+    if: ${{ !inputs.end }}   # resending an old report needs no new data
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -53,8 +57,9 @@ jobs:
           fi
 
   report:
-    needs: scrape            # runs only after a successful scrape
-    if: ${{ !inputs.date }}  # single-date backfills don't send a report
+    needs: scrape            # runs only after a successful (or deliberately skipped) scrape
+    # single-date backfills don't send a report
+    if: ${{ !cancelled() && !inputs.date && (needs.scrape.result == 'success' || (inputs.end && needs.scrape.result == 'skipped')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -69,6 +74,7 @@ jobs:
       - name: Build & email report
         env:
           INPUT_DAYS: ${{ inputs.days }}
+          INPUT_END: ${{ inputs.end }}
           REPORT_SOURCE: r2
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -80,4 +86,10 @@ jobs:
           GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
           GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
           REPORT_TO: ${{ secrets.REPORT_TO }}
-        run: python -m garminscrap.cli report --days "${INPUT_DAYS:-7}"
+        run: |
+          if [ -n "$INPUT_END" ]; then
+            START=$(date -d "$INPUT_END - $(( ${INPUT_DAYS:-7} - 1 )) days" +%F)
+            python -m garminscrap.cli report --start "$START" --end "$INPUT_END"
+          else
+            python -m garminscrap.cli report --days "${INPUT_DAYS:-7}"
+          fi
