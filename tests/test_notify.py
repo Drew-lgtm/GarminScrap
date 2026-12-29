@@ -76,6 +76,15 @@ def test_build_report_failure_says_what_and_how_to_resend(monkeypatch):
     assert "<table" in html and "SMTPServerDisconnected" in html
 
 
+def test_build_does_not_claim_missing_data_is_saved():
+    log = "No data found for 2020-01-01..2020-01-07 (source=r2).\n"
+    _, text, _ = notify.build("report", log, "2020-01-01 to 2020-01-07")
+    assert "No Garmin data is saved for the window" in text
+    assert "only the email is missing" not in text
+    _, text, _ = notify.build("report", SMTP_LOG, "2026-12-21 to 2026-12-27")
+    assert "only the email is missing" in text
+
+
 def test_build_scrape_failure_and_empty_log():
     subject, text, _ = notify.build("scrape", "", "2026-12-18 to 2026-12-27")
     assert "before its main step produced any output" in subject

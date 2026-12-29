@@ -24,6 +24,8 @@ SECRET_ENV = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_B
               "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN", "REPORT_TO", "GARMIN_EMAIL",
               "GARMIN_PASSWORD")
 
+NO_DATA = "There is no Garmin data for that window"
+
 # (pattern in the log, short cause, what to do, jobs it applies to or None for
 # both). First match wins, so the more specific causes come first. Bare HTTP
 # codes are tied to a job: a 429 means Garmin in the download and Gemini in the
@@ -76,7 +78,7 @@ CAUSES = [
      "Garmin's servers answered with an error",
      "Nothing to fix on your side. Use \"Re-run failed jobs\" later.", ("scrape",)),
     (r"No data found for",
-     "There is no Garmin data for that window",
+     NO_DATA,
      "The download for those days is missing. Run the workflow with a `date` to fetch "
      "a day, or check that the window dates are right.", None),
     (r"NoSuchBucket|InvalidAccessKeyId|SignatureDoesNotMatch|EndpointConnectionError|"
@@ -142,8 +144,10 @@ def build(job, log_text, window=""):
 
     if job == "report":
         what = "The weekly report was NOT emailed."
-        state = ("The Garmin data for the window is saved; only the email is missing. "
-                 "To send it once the cause is fixed: Actions > Weekly Garmin pipeline > "
+        saved = ("No Garmin data is saved for the window, so there was nothing to report on. "
+                 if cause == NO_DATA else
+                 "The Garmin data for the window is saved; only the email is missing. ")
+        state = (saved + "To send it once the cause is fixed: Actions > Weekly Garmin pipeline > "
                  f"Run workflow, with end = {end or 'the last day of the window'}.")
     else:
         what = "The Garmin download failed, so no report was built or emailed."
